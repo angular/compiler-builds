@@ -1,5 +1,5 @@
 /**
- * @license Angular v22.4.0-next.2+sha-4854ad4
+ * @license Angular v22.4.0-next.2+sha-e78f945
  * (c) 2010-2026 Google LLC. https://angular.dev/
  * License: MIT
  */
@@ -372,10 +372,10 @@ declare class Element extends NodeWithI18n {
     children: Node[];
     readonly isSelfClosing: boolean;
     startSourceSpan: ParseSourceSpan$1;
-    endSourceSpan: ParseSourceSpan$1 | null;
     readonly isVoid: boolean;
     comments: StartTagComment[];
-    constructor(name: string, attrs: Attribute[], children: Node[], isSelfClosing: boolean, sourceSpan: ParseSourceSpan$1, startSourceSpan: ParseSourceSpan$1, endSourceSpan: (ParseSourceSpan$1 | null) | undefined, isVoid: boolean, i18n?: I18nMeta$1, comments?: StartTagComment[]);
+    endSourceSpan: ParseSourceSpan$1 | null;
+    constructor(name: string, attrs: Attribute[], children: Node[], isSelfClosing: boolean, sourceSpan: ParseSourceSpan$1, startSourceSpan: ParseSourceSpan$1, endSourceSpan: ParseSourceSpan$1 | null | undefined, isVoid: boolean, i18n?: I18nMeta$1, comments?: StartTagComment[]);
     visit(visitor: Visitor, context: any): any;
 }
 declare class Comment implements BaseNode {

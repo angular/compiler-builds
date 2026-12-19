@@ -1,5 +1,5 @@
 /**
- * @license Angular v22.4.0-next.2+sha-4854ad4
+ * @license Angular v22.4.0-next.2+sha-e78f945
  * (c) 2010-2026 Google LLC. https://angular.dev/
  * License: MIT
  */
@@ -7156,13 +7156,13 @@ class StoreLetExpr extends ExpressionBase {
   value;
   sourceSpan;
   kind = ExpressionKind.StoreLet;
-  [ConsumesVarsTrait] = true;
-  [DependsOnSlotContext] = true;
   constructor(target, value, sourceSpan) {
     super();
     this.target = target;
     this.value = value;
     this.sourceSpan = sourceSpan;
+    this[ConsumesVarsTrait] = true;
+    this[DependsOnSlotContext] = true;
   }
   visitExpression() {}
   isEquivalent(e) {
@@ -7379,14 +7379,14 @@ class ReadVariableExpr extends ExpressionBase {
 }
 class PureFunctionExpr extends ExpressionBase {
   kind = ExpressionKind.PureFunctionExpr;
-  [ConsumesVarsTrait] = true;
-  [UsesVarOffset] = true;
   varOffset = null;
   body;
   args;
   fn = null;
   constructor(expression, args) {
     super();
+    this[ConsumesVarsTrait] = true;
+    this[UsesVarOffset] = true;
     this.body = expression;
     this.args = args;
   }
@@ -7447,8 +7447,6 @@ class PipeBindingExpr extends ExpressionBase {
   name;
   args;
   kind = ExpressionKind.PipeBinding;
-  [ConsumesVarsTrait] = true;
-  [UsesVarOffset] = true;
   varOffset = null;
   constructor(target, targetSlot, name, args) {
     super();
@@ -7456,6 +7454,8 @@ class PipeBindingExpr extends ExpressionBase {
     this.targetSlot = targetSlot;
     this.name = name;
     this.args = args;
+    this[ConsumesVarsTrait] = true;
+    this[UsesVarOffset] = true;
   }
   visitExpression(visitor, context) {
     for (const arg of this.args) {
@@ -7486,8 +7486,6 @@ class PipeBindingVariadicExpr extends ExpressionBase {
   args;
   numArgs;
   kind = ExpressionKind.PipeBindingVariadic;
-  [ConsumesVarsTrait] = true;
-  [UsesVarOffset] = true;
   varOffset = null;
   constructor(target, targetSlot, name, args, numArgs) {
     super();
@@ -7496,6 +7494,8 @@ class PipeBindingVariadicExpr extends ExpressionBase {
     this.name = name;
     this.args = args;
     this.numArgs = numArgs;
+    this[ConsumesVarsTrait] = true;
+    this[UsesVarOffset] = true;
   }
   visitExpression(visitor, context) {
     this.args.visitExpression(visitor, context);
@@ -7766,8 +7766,6 @@ class ArrowFunctionExpr extends ExpressionBase {
   parameters;
   body;
   kind = ExpressionKind.ArrowFunction;
-  [ConsumesVarsTrait] = true;
-  [UsesVarOffset] = true;
   contextName = CONTEXT_NAME;
   currentViewName = 'view';
   varOffset = null;
@@ -7776,6 +7774,8 @@ class ArrowFunctionExpr extends ExpressionBase {
     super();
     this.parameters = parameters;
     this.body = body;
+    this[ConsumesVarsTrait] = true;
+    this[UsesVarOffset] = true;
     this.ops = new OpList();
     this.ops.push([createStatementOp(new ReturnStatement(body, body.sourceSpan))]);
   }
@@ -11030,9 +11030,9 @@ class Element extends NodeWithI18n {
   children;
   isSelfClosing;
   startSourceSpan;
-  endSourceSpan;
   isVoid;
   comments;
+  endSourceSpan;
   constructor(name, attrs, children, isSelfClosing, sourceSpan, startSourceSpan, endSourceSpan = null, isVoid, i18n, comments = []) {
     super(sourceSpan, i18n);
     this.name = name;
@@ -11040,9 +11040,9 @@ class Element extends NodeWithI18n {
     this.children = children;
     this.isSelfClosing = isSelfClosing;
     this.startSourceSpan = startSourceSpan;
-    this.endSourceSpan = endSourceSpan;
     this.isVoid = isVoid;
     this.comments = comments;
+    this.endSourceSpan = endSourceSpan;
   }
   visit(visitor, context) {
     return visitor.visitElement(this, context);
@@ -26143,7 +26143,7 @@ const MINIMUM_PARTIAL_LINKER_DEFER_SUPPORT_VERSION = '18.0.0';
 function compileDeclareClassMetadata(metadata) {
   const definitionMap = new DefinitionMap();
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION$6));
-  definitionMap.set('version', literal('22.4.0-next.2+sha-4854ad4'));
+  definitionMap.set('version', literal('22.4.0-next.2+sha-e78f945'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', metadata.type);
   definitionMap.set('decorators', metadata.decorators);
@@ -26161,7 +26161,7 @@ function compileComponentDeclareClassMetadata(metadata, dependencies) {
   callbackReturnDefinitionMap.set('ctorParameters', compileCtorParameters(metadata.ctorParameters, false));
   callbackReturnDefinitionMap.set('propDecorators', metadata.propDecorators ?? literal(null));
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_DEFER_SUPPORT_VERSION));
-  definitionMap.set('version', literal('22.4.0-next.2+sha-4854ad4'));
+  definitionMap.set('version', literal('22.4.0-next.2+sha-e78f945'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', metadata.type);
   definitionMap.set('resolveDeferredDeps', compileComponentMetadataAsyncResolver(dependencies));
@@ -26234,7 +26234,7 @@ function createDirectiveDefinitionMap(meta) {
   const definitionMap = new DefinitionMap();
   const minVersion = getMinimumVersionForPartialOutput(meta);
   definitionMap.set('minVersion', literal(minVersion));
-  definitionMap.set('version', literal('22.4.0-next.2+sha-4854ad4'));
+  definitionMap.set('version', literal('22.4.0-next.2+sha-e78f945'));
   definitionMap.set('type', meta.type.value);
   if (meta.isStandalone !== undefined) {
     definitionMap.set('isStandalone', literal(meta.isStandalone));
@@ -26573,7 +26573,7 @@ const MINIMUM_PARTIAL_LINKER_VERSION$5 = '12.0.0';
 function compileDeclareFactoryFunction(meta) {
   const definitionMap = new DefinitionMap();
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION$5));
-  definitionMap.set('version', literal('22.4.0-next.2+sha-4854ad4'));
+  definitionMap.set('version', literal('22.4.0-next.2+sha-e78f945'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', meta.type.value);
   definitionMap.set('deps', compileDependencies(meta.deps));
@@ -26599,7 +26599,7 @@ function compileDeclareInjectableFromMetadata(meta) {
 function createInjectableDefinitionMap(meta) {
   const definitionMap = new DefinitionMap();
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION$4));
-  definitionMap.set('version', literal('22.4.0-next.2+sha-4854ad4'));
+  definitionMap.set('version', literal('22.4.0-next.2+sha-e78f945'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', meta.type.value);
   if (meta.providedIn !== undefined) {
@@ -26640,7 +26640,7 @@ function compileDeclareServiceFromMetadata(meta) {
 function createServiceDefinitionMap(meta) {
   const definitionMap = new DefinitionMap();
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION$3));
-  definitionMap.set('version', literal('22.4.0-next.2+sha-4854ad4'));
+  definitionMap.set('version', literal('22.4.0-next.2+sha-e78f945'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', meta.type.value);
   if (meta.autoProvided === false) {
@@ -26666,7 +26666,7 @@ function compileDeclareInjectorFromMetadata(meta) {
 function createInjectorDefinitionMap(meta) {
   const definitionMap = new DefinitionMap();
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION$2));
-  definitionMap.set('version', literal('22.4.0-next.2+sha-4854ad4'));
+  definitionMap.set('version', literal('22.4.0-next.2+sha-e78f945'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', meta.type.value);
   definitionMap.set('providers', meta.providers);
@@ -26696,7 +26696,7 @@ function createNgModuleDefinitionMap(meta) {
     throw new Error('Invalid path! Isolated compilation mode should not get into the partial compilation path');
   }
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION$1));
-  definitionMap.set('version', literal('22.4.0-next.2+sha-4854ad4'));
+  definitionMap.set('version', literal('22.4.0-next.2+sha-e78f945'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', meta.type.value);
   if (meta.bootstrap.length > 0) {
@@ -26734,7 +26734,7 @@ function compileDeclarePipeFromMetadata(meta) {
 function createPipeDefinitionMap(meta) {
   const definitionMap = new DefinitionMap();
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION));
-  definitionMap.set('version', literal('22.4.0-next.2+sha-4854ad4'));
+  definitionMap.set('version', literal('22.4.0-next.2+sha-e78f945'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', meta.type.value);
   if (meta.isStandalone !== undefined) {
@@ -26870,7 +26870,7 @@ class PotentialTopLevelReadsVisitor extends RecursiveAstVisitor {
   }
 }
 
-const VERSION = new Version('22.4.0-next.2+sha-4854ad4');
+const VERSION = new Version('22.4.0-next.2+sha-e78f945');
 
 const HOST_BINDING_GUARD_COMMENT_TEXT = 'hostBindingsBlockGuard';
 function createHostElement(type, selector, nameSpan, hostObjectLiteralBindings, hostBindingDecorators, hostListenerDecorators) {
