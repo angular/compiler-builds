@@ -1,6 +1,6 @@
 {
   "name": "@angular/compiler",
-  "version": "22.4.0-next.2+sha-04573c9",
+  "version": "22.4.0-next.2+sha-eaf2a92",
   "description": "Angular - the compiler library",
   "author": "angular",
   "license": "MIT",
@@ -8,6 +8,7 @@
     "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
   },
   "dependencies": {
+    "magic-string": "^1.0.0",
     "tslib": "^2.3.0"
   },
   "repository": {
@@ -49,9 +50,17 @@
       "types": "./types/compiler.d.ts",
       "default": "./fesm2022/compiler.mjs"
     },
+    "./analysis": {
+      "types": "./types/analysis.d.ts",
+      "default": "./fesm2022/analysis.mjs"
+    },
     "./indexing": {
       "types": "./types/indexing.d.ts",
       "default": "./fesm2022/indexing.mjs"
+    },
+    "./preprocessing": {
+      "types": "./types/preprocessing.d.ts",
+      "default": "./fesm2022/preprocessing.mjs"
     }
   }
 }

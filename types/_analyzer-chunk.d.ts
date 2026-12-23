@@ -1,0 +1,1248 @@
+/**
+ * @license Angular v22.4.0-next.2+sha-eaf2a92
+ * (c) 2010-2026 Google LLC. https://angular.dev/
+ * License: MIT
+ */
+
+type FileId = number;
+type IdKind = 'path' | 'virtual';
+type ModuleFormat = 'ts' | 'tsx' | 'dts' | 'js' | 'jsx';
+type ModuleRef = string | {
+    id: string;
+    idKind?: IdKind;
+};
+interface AnalysisResult {
+    fileId: FileId;
+    filePath: string;
+    idKind?: IdKind;
+    format?: ModuleFormat;
+    importsEnd: number;
+    classes: Array<ClassMetadata>;
+    /**
+     * The file's static `import` declarations, in source order, so consumers never have to
+     * re-parse the source to find or edit an import.
+     */
+    imports: Array<ImportDeclarationMetadata>;
+    /**
+     * The file's top-level `import X = …` statements, in source order, which the emitter hoists
+     * like ngtsc's `ImportManager` alongside `imports`.
+     */
+    importEqualsDeclarations?: Array<ImportEqualsDeclarationMetadata>;
+    typeOnlyExports: Array<string>;
+    diagnostics: Array<NgDiagnostic>;
+    /**
+     * Diagnostics from `SourceFileValidator` checks, recorded separately
+     * from decorator/class diagnostics so they can be skipped when compiler option diagnostics
+     * are present.
+     */
+    sourceFileValidatorDiagnostics?: Array<NgDiagnostic>;
+    signalDebugNames: Array<SignalDebugNameMetadata>;
+    r3SymbolsSpecifier?: string;
+    topLevelValueBindings?: Array<string>;
+    /**
+     * Names bound in the file that a generated namespace import alias (`i0`, `i1`, …) must
+     * avoid, as ngtsc's `ImportManager` does. Only names of that shape are listed.
+     */
+    namespaceAliasConflicts?: Array<string>;
+    /**
+     * Resolved paths of the local TS files this file statically imports, in the same form as
+     * `filePath`. Consumers use these as the file's dependency edges (e.g. incremental re-emit
+     * decisions) without resolving module specifiers themselves.
+     */
+    staticDependencies?: Array<string>;
+}
+/**
+ * Options for constructing the analyzer. Every field is optional. Unset fields fall back to the
+ * tsconfig when `tsconfigPath` is given, and to their defaults otherwise; an explicitly set field
+ * always takes precedence. Without a tsconfig, path-valued options must be absolute.
+ */
+interface AnalyzerOptions {
+    /** Record spans and counters for `takePerf`. Off by default. */
+    perfTrace?: boolean;
+    /** tsconfig to read the root files and unset options from. */
+    tsconfigPath?: string;
+    /**
+     * Roots of the program closure. Falls back to the tsconfig's root files. Once set (here or via
+     * `setEntryPoints`), the tsconfig no longer supplies the roots.
+     */
+    entryPoints?: Array<ModuleRef>;
+    /**
+     * The `r3_symbols.ts` file when compiling `@angular/core` itself. Falls back to a root file
+     * named `r3_symbols.ts`. Setting it marks the compilation as `@angular/core`.
+     */
+    r3SymbolsFile?: string;
+    /**
+     * Whether this compilation builds `@angular/core` itself (ngtsc's `isCore`), which imports
+     * its own decorators through relative paths rather than from `@angular/core`. Falls back to
+     * the tsconfig's `angularCompilerOptions._isAngularCoreCompilation`, then to `true` when
+     * `r3SymbolsFile` is set, and otherwise to whether the root file named `r3_symbols.ts` exports
+     * `ITS_JUST_ANGULAR = true` (ngtsc's `isAngularCorePackage`).
+     * Internal: only meant for compiling Angular itself.
+     */
+    angularCoreCompilation?: boolean;
+    optimize?: boolean;
+    virtualFiles?: Record<string, string>;
+    /**
+     * Deprecated alias of `defaultHost.nodeModulesPathOverride`, which takes precedence when both are set.
+     * @deprecated Use `defaultHost.nodeModulesPathOverride` instead.
+     */
+    nodeModulesPathOverride?: string;
+    /**
+     * Optional allowlist of absolute JS/TS source paths that may be read from disk (used to
+     * enforce build boundaries by falling back to `.d.ts` files). Both symlink and resolved paths
+     * are permitted.
+     */
+    allowedSources?: Array<string>;
+    /** Workspace name used by `PrefixImportStrategy` for module specifiers (e.g., "google3"). */
+    workspaceName?: string;
+    /**
+     * Root directories used by `PrefixImportStrategy` to strip prefixes. Falls back to the
+     * `rootDirs` merging directories when unset.
+     */
+    importPrefixRoots?: Array<string>;
+    /**
+     * Deprecated alias of `importPrefixRoots`, which takes precedence when both are set.
+     * @deprecated Use `importPrefixRoots` instead.
+     */
+    rootDirs?: Array<string>;
+    enableHmr?: boolean;
+    usePoisonedData?: boolean;
+    useHostForImportGeneration?: boolean;
+    strictStandalone?: boolean;
+    strictInjectionParameters?: boolean;
+    compileNonExportedClasses?: boolean;
+    generateExtraImportsInLocalMode?: boolean;
+    /**
+     * Treat components, directives and pipes without an explicit `standalone` flag as standalone
+     * (the `@angular/core` v19+ behavior). Falls back to the tsconfig's
+     * `angularCompilerOptions._angularCoreVersion` (`false` below v19) when unset (default `true`).
+     */
+    implicitStandalone?: boolean;
+    /**
+     * ngtsc's local compilation mode (`angularCompilerOptions.compilationMode` of `'local'` or
+     * `'experimental-local'`). Only affects non-optimized analysis, where it:
+     * - reports each custom (non-Angular) class decorator (`NG1005`) and leaves the class out of
+     *   the results;
+     * - keeps `@NgModule` classes whose analysis failed in the results instead of omitting them.
+     *
+     * Falls back to the tsconfig's `compilationMode` when unset (default `false`).
+     */
+    localCompilation?: boolean;
+    /**
+     * ngtsc's experimental declaration-only emission (`emitDeclarationOnly` together with
+     * `angularCompilerOptions._experimentalAllowEmitDeclarationOnly`). Only affects non-optimized
+     * analysis, where it does everything `localCompilation` does and also:
+     * - resolves `@NgModule` `imports`/`exports` into isolated type tuples, reading the `.d.ts`
+     *   files they reference;
+     * - resolves host directives against ambient globals only;
+     * - reports inline input transforms whose first parameter is untyped or a rest parameter.
+     *
+     * Falls back to the tsconfig when unset (default `false`).
+     */
+    emitDeclarationOnly?: boolean;
+    /** Configuration of the built-in file-system module resolution. */
+    defaultHost?: DefaultHostConfig;
+}
+/** Configuration of the analyzer's built-in file-system module resolution. */
+interface DefaultHostConfig {
+    /** TypeScript `rootDirs` merging directories. Falls back to `compilerOptions.rootDirs`. */
+    rootDirs?: Array<string>;
+    /** Falls back to `compilerOptions.preserveSymlinks`. */
+    preserveSymlinks?: boolean;
+    /** An additional module directory searched after `node_modules`. */
+    nodeModulesPathOverride?: string;
+}
+interface AngularFieldMetadata {
+    kind: string;
+    input?: InputMetadata;
+    output?: OutputMetadata;
+    query?: QueryMetadata;
+    coercion?: string;
+}
+interface ControlCreateMetadata {
+    passThroughInput?: string | null;
+}
+interface ClassMetadata {
+    symbolId: number;
+    span: SpanMetadata;
+    decoratedSpan: SpanMetadata;
+    nameSpan?: SpanMetadata;
+    className?: string;
+    ref?: ReferenceMetadata;
+    constructorParams?: Array<ConstructorParamMetadata>;
+    memberDecorators?: Array<DecoratedMemberMetadata>;
+    laterDeclarationReferences: Array<SpanMetadata>;
+    decoratorFunctionSpans?: Array<SpanMetadata>;
+    topLevelReferences?: Array<TopLevelReferenceMetadata>;
+    injectable?: InjectableMetadata;
+    service?: ServiceMetadata;
+    component?: ComponentMetadata;
+    directive?: DirectiveMetadata;
+    pipe?: PipeMetadata;
+    ngModule?: NgModuleMetadata;
+    fields: Array<AngularFieldMetadata>;
+    flattenedFields?: Array<AngularFieldMetadata>;
+    /**
+     * Member API surface pre-derived from `fields`: `model()` members are expanded into a
+     * signal input plus a `<name>Change` output, and inputs matched by an
+     * `ngAcceptInputType_` coercion member are marked coerced. Query lists are sorted
+     * signal-first, then `first`, then the rest (stable). `fields` stays on the wire for
+     * consumers that need the raw per-member view (TCB adapter, indexer).
+     */
+    inputs: Array<InputMetadata>;
+    outputs: Array<OutputMetadata>;
+    queries: Array<QueryMetadata>;
+    viewQueries: Array<QueryMetadata>;
+    /**
+     * Every span the preprocessor must delete for this class: the class's Angular decorators
+     * plus each member-level `@Input`/`@Output`/query/`@HostBinding`/`@HostListener`
+     * decorator.
+     */
+    removalSpans: Array<SpanMetadata>;
+    /**
+     * Edits adding the `@nocollapse` tsickle would have put on static properties had the
+     * class decorators not been stripped. Apply only when annotating for Closure Compiler.
+     */
+    nocollapseInsertions: Array<TextInsertionMetadata>;
+    /**
+     * The ready-to-splice `declare static ngAcceptInputType_...` member block for
+     * decorator-based inputs with a `transform`, empty when there are none.
+     */
+    coercionMembers: string;
+    hostBindings: Array<HostBindingMetadata>;
+    hostListeners: Array<HostListenerMetadata>;
+    typeParameters?: Array<TypeParameterMetadata>;
+    hasNgTemplateContextGuard: boolean;
+    ngTemplateGuards: Array<TemplateGuardMetadata>;
+    hasNgFieldDirective: boolean;
+    publicMethods: Array<string>;
+    signalMembers?: Array<string>;
+    superClass?: DeclarationTuple;
+    usesInheritance: boolean;
+    usesOnChanges: boolean;
+    controlCreate?: ControlCreateMetadata;
+    isExported: boolean;
+    hasNonExportedBounds: boolean;
+    hasNonAngularClassDecorators: boolean;
+}
+interface CompilationChunk {
+    files: Array<AnalysisResult>;
+    staticEdges?: Record<string, Array<FileId>>;
+    removedFiles?: Array<string>;
+    declarationFiles?: Array<string>;
+}
+interface ComponentImportEntryMetadata {
+    name: string;
+    filePath?: string;
+    declarationType: string;
+    pipeName?: string;
+    isStandalone?: boolean;
+    isPotentialShared: boolean;
+    usageSpan?: SpanMetadata;
+}
+interface ComponentMetadata {
+    className?: string;
+    decoratorName?: string;
+    selector?: string;
+    imports?: Array<ReferenceMetadata>;
+    template?: string;
+    /**
+     * Span of an inline string/template literal's content (excluding delimiters; `getTemplateRange`
+     * for `sourceMapping.type === 'direct'`). `None` for external or indirectly computed templates.
+     */
+    templateContentSpan?: SpanMetadata;
+    /** Span of the inline `template` expression (used to anchor template diagnostics). */
+    templateSpan?: SpanMetadata;
+    /** True when an inline `template` is present but not statically resolvable. */
+    templateDynamic: boolean;
+    /**
+     * Span of the `templateUrl` value expression, present whenever the property is, whatever
+     * its syntax. This is the node ngtsc anchors diagnostics about an external template
+     * declaration on (`getTemplateDeclarationNodeForError`), e.g. a stylesheet linked from
+     * the template that cannot be found.
+     */
+    templateUrlSpan?: SpanMetadata;
+    templateUrl?: UrlMetadata;
+    styles?: Array<string>;
+    stylesFromUrls?: Array<string>;
+    styleUrls?: Array<UrlMetadata>;
+    standalone: boolean;
+    exportAs?: Array<string>;
+    schemas?: Array<string>;
+    rawImportsSpan?: SpanMetadata;
+    /** Span of the `imports` property key in `@Component({ imports: ... })`. */
+    importsKeySpan?: SpanMetadata;
+    /** Preserved `@Component.imports` expression span for local compilation mode. */
+    importsFactorySpan?: SpanMetadata;
+    /**
+     * Resolved entries of `@Component.imports` (prior to NgModule export expansion), used by
+     * `unusedStandaloneImports` (`NG8113`) validation.
+     */
+    resolvedImportEntries?: Array<ComponentImportEntryMetadata>;
+    resolvedDeclarations?: Array<DeclarationMetadata>;
+    /** The component's own `hostDirectives`, resolved in its own frame for the type-check block. */
+    resolvedHostDirectives?: Array<ResolvedHostDirectiveMetadata>;
+    /**
+     * Bare side-effect import specifiers (`import '<specifier>';`) for non-standalone components
+     * whose declaring `@NgModule` is in another file (`LocalCompilationExtraImportsTracker`).
+     * Already projected into this file's frame by Rust; emit verbatim.
+     */
+    localCompilationExtraImports?: Array<string>;
+    /** Syntax of the `host` object literal, for the type-check block. */
+    hostProperties: Array<HostPropertyMetadata>;
+    /**
+     * The `host` property's value expression span — the node ngtsc anchors host binding
+     * parse/verify diagnostics on.
+     */
+    hostSpan?: SpanMetadata;
+    /**
+     * The `host` object reduced by the partial evaluator, in source order. `None` when the
+     * decorator has no `host` field or it did not evaluate to an object.
+     */
+    hostMetadata?: Array<HostMetadataEntry>;
+    /** Raw hostDirectives expression from the decorator */
+    hostDirectives?: Array<HostDirectiveMetadata>;
+    providersSpan?: SpanMetadata;
+    viewProvidersSpan?: SpanMetadata;
+    /**
+     * `encapsulation` resolved to its numeric `ViewEncapsulation` value (`None` when absent or
+     * unresolved; consumers default to `Emulated`).
+     * https://github.com/angular/angular/blob/83622ee/packages/compiler-cli/src/ngtsc/annotations/component/src/handler.ts#L532-L542
+     */
+    encapsulation?: number;
+    /** `changeDetection` expression as written in the decorator, matching ngtsc's local compilation behavior. `None` when absent. */
+    changeDetection?: string;
+    /** Resolved numeric `ChangeDetectionStrategy` value (`0` for `OnPush`, `1` for `Default`/`Eager`) in semantic mode. */
+    changeDetectionValue?: number;
+    changeDetectionSpan?: SpanMetadata;
+    preserveWhitespaces?: boolean;
+    animationsSpan?: SpanMetadata;
+    animationTriggerNames?: LegacyAnimationTriggerNames;
+    argsSpan?: SpanMetadata;
+    preservedDecoratorProperties?: Array<SpanMetadata>;
+    declaringNgModule?: DeclaringNgModule;
+    foreignImports?: Array<ForeignImportMetadata>;
+    isJit: boolean;
+    isPoisoned: boolean;
+    deferredImports?: Array<ReferenceMetadata>;
+    deferredImportsByBlock?: Record<string, Array<ReferenceMetadata>>;
+    deferredImportsSpan?: SpanMetadata;
+    resolvedDeferredDeclarations?: Array<DeclarationMetadata>;
+    resolvedDeferredDeclarationsByBlock?: Record<string, Array<DeclarationMetadata>>;
+}
+interface ConstructorParamMetadata {
+    typeName?: string;
+    /**
+     * Boxed runtime constructor name (`String`, `Boolean`, `Number`, `Object`, `Array`, `Function`)
+     * for non-`TSTypeReference` parameter types, mirroring `ngtsc`'s `downlevel_decorators_transform`
+     * for `jit: true` `static ctorParameters`.
+     */
+    jitTypeName?: string;
+    /**
+     * Whether the parameter carries a TypeScript type annotation in source.
+     */
+    hasType: boolean;
+    isTypeOnly: boolean;
+    /**
+     * Whether `type_name` was resolved to a declaration that has a runtime value, either in this
+     * file or by chasing the import across files. References we could not resolve at all —
+     * ambient globals, members of an ambient namespace, specifiers outside the compilation — are
+     * emitted optimistically, so the `ɵsetClassMetadata` entry has to be guarded with
+     * `@ts-ignore`. This is the inverse of ngtsc's `TypeValueReference#valueUnverified`.
+     */
+    isValueVerified: boolean;
+    decorators: Array<DecoratorMetadata>;
+}
+/** Which primitive a `ConstEnumMemberMetadata.value` encodes. */
+declare enum ConstEnumMemberKind {
+    String = "string",
+    Number = "number",
+    Boolean = "boolean",
+    Null = "null",
+    Undefined = "undefined"
+}
+/**
+ * A const enum member the HMR update callback receives as an object-literal entry (const
+ * enums are inlined by TypeScript and have no runtime object to pass by reference).
+ */
+interface ConstEnumMemberMetadata {
+    key: string;
+    kind: ConstEnumMemberKind;
+    value: string;
+}
+/**
+ * A read of a root-scope value binding (import, class, function, enum, variable) inside this
+ * class's Angular decorator metadata — the identifiers ngtsc's `PotentialTopLevelReadsVisitor`
+ * finds in the `WrappedNodeExpr`s of a compiled component.
+ */
+interface TopLevelReferenceMetadata {
+    name: string;
+    span: SpanMetadata;
+    isConstEnum: boolean;
+    constEnumMembers?: Array<ConstEnumMemberMetadata>;
+}
+interface DeclarationMetadata {
+    name: string;
+    ref: ReferenceMetadata;
+    /** Reference projected into the declaring NgModule's file for remote scoping (`ɵɵsetComponentScope`). */
+    refInDeclaringModule?: ReferenceMetadata;
+    nameSpan: SpanMetadata;
+    declarationType: string;
+    selector?: string;
+    pipeName?: string;
+    isStandalone?: boolean;
+    exportAs?: Array<string>;
+    fileId: FileId;
+    filePath?: string;
+    hostDirectives?: Array<HostDirectiveMetadata>;
+    fields?: Array<AngularFieldMetadata>;
+    flattenedFields?: Array<AngularFieldMetadata>;
+    ngContentSelectors?: Array<string>;
+    typeParameters?: Array<TypeParameterMetadata>;
+    hasNgTemplateContextGuard: boolean;
+    ngTemplateGuards: Array<TemplateGuardMetadata>;
+    animationTriggerNames?: LegacyAnimationTriggerNames;
+    hasNgFieldDirective: boolean;
+    /** Public instance method names across the inheritance chain (`publicMethods` in ngtsc). */
+    publicMethods: Array<string>;
+    isForwardRef: boolean;
+    isStructural: boolean;
+    cycleProne?: boolean;
+    cyclePath?: Array<string>;
+    isExported: boolean;
+    hasNonExportedBounds: boolean;
+    isExplicitlyDeferred: boolean;
+    deferredBlocks?: Array<string>;
+    /**
+     * Resolved `hostDirectives` in the consuming component's frame; they apply only where this
+     * declaration matches and are not members of the consumer's scope.
+     */
+    resolvedHostDirectives?: Array<ResolvedHostDirectiveMetadata>;
+}
+interface DeclarationTuple {
+    /** The local binding: `Bar` in `import {Foo as Bar}`. */
+    localName: string;
+    /**
+     * The exported name, when it differs from `local_name`: `Foo` in `import {Foo as Bar}`,
+     * `default` for a default import.
+     */
+    importedName?: string;
+    importSource?: string;
+}
+interface DeclaringNgModule {
+    filePath: string;
+    symbolId: number;
+}
+/**
+ * A non-static, non-private class member that carries at least one decorator. Mirrors the
+ * per-member entries ngtsc builds for the property-decorator map of `ɵsetClassMetadata`.
+ * https://github.com/angular/angular/blob/83622ee/packages/compiler-cli/src/ngtsc/annotations/common/src/metadata.ts#L91-L131
+ */
+interface DecoratedMemberMetadata {
+    propertyName: string;
+    /** Whether the member name must be quoted (the name node is a string literal). */
+    isStringLiteral: boolean;
+    decorators: Array<DecoratorMetadata>;
+}
+interface DecoratorArg {
+    value: string;
+    isLiteral: boolean;
+}
+/** A single decorator captured on a class member or constructor parameter for `ɵsetClassMetadata`. */
+interface DecoratorMetadata {
+    name: string;
+    canonicalName?: string;
+    args?: Array<DecoratorArg>;
+    decoratorSpan?: SpanMetadata;
+    /**
+     * Span of the decorator's argument list (first arg start..last arg end), used to emit the
+     * `args: [...]` of `ɵsetClassMetadata` verbatim from source. `None` when there are no args.
+     */
+    argsSpan?: SpanMetadata;
+    /**
+     * Pre-rendered argument string with type arguments stripped (e.g. for `ChildComponent<T>` -> `ChildComponent`),
+     * emitted when generic type arguments are stripped for static block compatibility in `ɵsetClassMetadata`.
+     */
+    argsString?: string;
+    /**
+     * Whether the decorator is imported from `@angular/core`. Only Angular decorators are
+     * captured in the `ɵsetClassMetadata` constructor-parameter metadata.
+     * https://github.com/angular/angular/blob/83622ee/packages/compiler-cli/src/ngtsc/annotations/common/src/metadata.ts#L172-L179
+     */
+    isAngular: boolean;
+}
+interface DependencyMetadata {
+    tokenSpan?: SpanMetadata;
+    host: boolean;
+    optional: boolean;
+    self: boolean;
+    skipSelf: boolean;
+}
+interface DirectiveMetadata {
+    decoratorName?: string;
+    selector?: string;
+    standalone: boolean;
+    isStructural: boolean;
+    exportAs?: Array<string>;
+    /** Syntax of the `host` object literal, for the type-check block. */
+    hostProperties: Array<HostPropertyMetadata>;
+    /**
+     * The `host` property's value expression span — the node ngtsc anchors host binding
+     * parse/verify diagnostics on.
+     */
+    hostSpan?: SpanMetadata;
+    /**
+     * The `host` object reduced by the partial evaluator, in source order. `None` when the
+     * decorator has no `host` field or it did not evaluate to an object.
+     */
+    hostMetadata?: Array<HostMetadataEntry>;
+    /** Raw hostDirectives expression from the decorator */
+    hostDirectives?: Array<HostDirectiveMetadata>;
+    /** The directive's own `hostDirectives`, resolved in its own frame for the type-check block. */
+    resolvedHostDirectives?: Array<ResolvedHostDirectiveMetadata>;
+    providersSpan?: SpanMetadata;
+    argsSpan?: SpanMetadata;
+    declaringNgModule?: DeclaringNgModule;
+    isJit: boolean;
+    isPoisoned: boolean;
+}
+declare enum ExpressionValueKindMetadata {
+    String = "string",
+    Identifier = "identifier",
+    Unspecified = "unspecified"
+}
+interface ExpressionValueMetadata {
+    kind: ExpressionValueKindMetadata;
+    text?: string;
+    sourceSpan: SpanMetadata;
+}
+interface FileInvalidation {
+    filePath: string;
+    updateType: FileUpdateType;
+    idKind?: IdKind;
+}
+interface FileUpdate {
+    filePath: string;
+    content: string;
+    idKind?: IdKind;
+    /**
+     * The format of `content`. Like `LoadResult.format`, it takes precedence over the format host
+     * resolutions report until a later load or update states another.
+     */
+    format?: ModuleFormat;
+}
+declare enum FileUpdateType {
+    Created = 0,
+    Deleted = 1,
+    Changed = 2
+}
+interface ForeignImportMetadata {
+    name: string;
+    span: SpanMetadata;
+}
+interface HostBindingMetadata {
+    memberName: ExpressionValueMetadata;
+    arguments: Array<ExpressionValueMetadata>;
+    hostPropertyName?: string;
+    decoratorSpan: SpanMetadata;
+    memberSpan: SpanMetadata;
+    isAccessor: boolean;
+}
+interface HostDirectiveBinding {
+    publicName: string;
+    bindingName: string;
+}
+interface HostDirectiveMetadata {
+    /** Reference to the host directive class in the emitting file's frame. */
+    directive: ReferenceMetadata;
+    inputs?: Array<HostDirectiveBinding>;
+    outputs?: Array<HostDirectiveBinding>;
+    isForwardRef: boolean;
+}
+interface HostListenerMetadata {
+    methodName: ExpressionValueMetadata;
+    eventName?: ExpressionValueMetadata;
+    resolvedEventName?: string;
+    args: Array<ExpressionValueMetadata>;
+    runtimeArgs?: Array<string>;
+    decoratorSpan: SpanMetadata;
+    memberSpan: SpanMetadata;
+}
+/**
+ * One entry of the `host` object reduced by the partial evaluator (`Record<string, string | Expression>`).
+ * https://github.com/angular/angular/blob/e3ac727/packages/compiler-cli/src/ngtsc/annotations/directive/src/shared.ts#L2021-L2047
+ */
+interface HostMetadataEntry {
+    key: string;
+    /**
+     * The string the evaluator folded this entry to. Exactly one of `value` and `expression`
+     * is set.
+     */
+    value?: string;
+    /** Source text of a value that is not statically evaluable, for verbatim re-emission. */
+    expression?: string;
+    /** Span of `expression` in the declaring file, for HMR's local-dependency capture. */
+    expressionSpan?: SpanMetadata;
+}
+interface HostPropertyMetadata {
+    key: ExpressionValueMetadata;
+    value: ExpressionValueMetadata;
+}
+/** How to write an import for a symbol, if the consumer decides it needs one. */
+interface ImportableRef {
+    /** Module specifier to import from. */
+    specifier: string;
+    /** Exported symbol name on `specifier`. */
+    symbol: string;
+}
+/** One binding introduced by a static `import` declaration. */
+interface ImportBindingMetadata {
+    /** Source span of the individual specifier (`Foo`, `Foo as Bar`, `type Foo`, or `* as ns`). */
+    span: SpanMetadata;
+    /** Identifier bound in the importing file. */
+    local: string;
+    /** Exported symbol name (`"default"` for default imports, `None` for namespace imports). */
+    imported?: string;
+    /** True when `local` is referenced outside stripped decorator metadata (`@Component.imports`). */
+    eagerlyReferenced: boolean;
+    /**
+     * True when `local` has a surviving value-position reference; ngtsc decides `@defer`
+     * eligibility on this. `eagerly_referenced` then decides whether a deferrable import is
+     * deleted outright or has its non-type specifiers converted to `type`.
+     */
+    valueReferenced: boolean;
+    /** True for `import type { X }` / `import { type X }` (ignored by ngtsc's deferrability check). */
+    isType: boolean;
+}
+/**
+ * Static `import` declaration metadata used for `@defer` import pruning; deferral is
+ * all-or-nothing per declaration (`DeferredSymbolTracker`).
+ */
+interface ImportDeclarationMetadata {
+    /** Statement span for diagnostic anchoring. */
+    span: SpanMetadata;
+    /**
+     * `span` extended over any trailing line terminator for clean removal (diagnostics use `span`
+     * so the squiggle stays on one line).
+     */
+    removalSpan: SpanMetadata;
+    /** Raw module specifier. */
+    specifier: string;
+    /** Introduced bindings (empty for bare side-effect imports). */
+    bindings: Array<ImportBindingMetadata>;
+}
+/** A top-level `import X = …` statement, which the emitter hoists like the `import` declarations. */
+interface ImportEqualsDeclarationMetadata {
+    /** Statement span, including a leading `export`. */
+    span: SpanMetadata;
+    /** `span` extended over any trailing line terminator for clean removal. */
+    removalSpan: SpanMetadata;
+}
+interface InjectableMetadata {
+    decoratorName?: string;
+    providedIn?: ProviderField;
+    useClass?: ProviderField;
+    useExisting?: ProviderField;
+    useFactory?: ProviderField;
+    useValue?: ProviderField;
+    argsSpan?: SpanMetadata;
+    deps?: Array<DependencyMetadata>;
+}
+interface InputMetadata {
+    name: string;
+    alias?: string;
+    required: boolean;
+    isSignal: boolean;
+    decoratorSpan?: SpanMetadata;
+    propertySpan?: SpanMetadata;
+    transform?: TransformMetadata;
+    isRestricted: boolean;
+    isLiteral: boolean;
+    isCoerced: boolean;
+}
+declare enum IsolatedTypeElementKind {
+    /**
+     * `typeof <span|refs>`: an entity-name expression (`Foo`, `ns.Foo`), optionally
+     * pre-evaluated to one or more references when it aliases a local const.
+     */
+    Typeof = "typeof",
+    /**
+     * `ReturnType<typeof <span>>`: a call expression whose callee is an entity name
+     * (`StoreModule.forFeature(...)`, `fn()`), where `span` covers the callee.
+     */
+    CallReturnType = "callReturnType",
+    /**
+     * `[typeof A, typeof B, ...]`: an element that locally evaluates to an array of
+     * references.
+     */
+    ReferenceTuple = "referenceTuple",
+    /** `never`: an expression that cannot be represented with `typeof`. */
+    Never = "never"
+}
+interface IsolatedTypeElementMetadata {
+    kind: IsolatedTypeElementKind;
+    /**
+     * Source span to slice: the unwrapped entity name for `Typeof`, the callee entity name
+     * for `CallReturnType`, or the offending expression for `Never` diagnostics.
+     */
+    span?: SpanMetadata;
+    /**
+     * Resolved references when the element was folded through the partial evaluator (a single
+     * reference for `Typeof`, or the full list for `ReferenceTuple`).
+     */
+    references?: Array<ReferenceMetadata>;
+    /**
+     * Expanded inner elements for a same-file `const` array that mixes references and call
+     * expressions (e.g. `RouterModule.forChild(...)`) when `kind` is `ReferenceTuple`.
+     */
+    elements?: Array<IsolatedTypeElementMetadata>;
+}
+interface IsolatedTypeTupleMetadata {
+    /**
+     * True when the decorator slot was written as an array literal (`imports: [...]`), so the
+     * emitter wraps `elements` in a tuple `[...]`; false when the whole slot is a single
+     * non-array expression (`imports: MY_IMPORTS`), emitted bare as `typeof MY_IMPORTS`.
+     */
+    isArrayLiteral: boolean;
+    elements: Array<IsolatedTypeElementMetadata>;
+}
+interface LegacyAnimationTriggerNames {
+    staticTriggerNames: Array<string>;
+    includesDynamicAnimations: boolean;
+}
+interface NgRelatedInformation {
+    filePath: string;
+    span: SpanMetadata;
+    messageText: string;
+}
+interface NgDiagnostic {
+    category: number;
+    code: number;
+    /** The head of the message; the details of a message chain are in `next`. */
+    messageText: string;
+    filePath?: string;
+    span?: SpanMetadata;
+    /** The messages chained under `messageText` (`ts.DiagnosticMessageChain.next`). */
+    next?: string[];
+    relatedInformation?: NgRelatedInformation[];
+}
+interface NgModuleMetadata {
+    decoratorName?: string;
+    /**
+     * True when any declaration or import came from a `forwardRef`-like foreign resolver, so
+     * remote-scope arrays must be wrapped in a closure.
+     * https://github.com/angular/angular/blob/c1829f6/packages/compiler-cli/src/ngtsc/annotations/ng_module/src/handler.ts#L719-L720
+     */
+    remoteScopesMayRequireCycleProtection: boolean;
+    declarations?: Array<ReferenceMetadata>;
+    /**
+     * Subset of `declarations` also listed in `exports`, in declaration order (`exportedDeclarations`
+     * for `onlyPublishPublicTypingsForNgModules`).
+     */
+    publicDeclarations?: Array<ReferenceMetadata>;
+    imports?: Array<ReferenceMetadata>;
+    injectorImports?: Array<ReferenceMetadata>;
+    exports?: Array<ReferenceMetadata>;
+    bootstrap?: Array<ReferenceMetadata>;
+    /**
+     * `imports` elements to re-emit verbatim into `ɵinj.imports` because they contain a
+     * `ModuleWithProviders` call. `index` is the position in the final list, interleaved
+     * with the resolved injector imports.
+     */
+    injectorImportRawSpans?: Array<RawInjectorImportMetadata>;
+    providersSpan?: SpanMetadata;
+    idSpan?: SpanMetadata;
+    schemas?: Array<string>;
+    argsSpan?: SpanMetadata;
+    /**
+     * Raw source spans of the `declarations`/`imports`/`exports`/`bootstrap` value
+     * expressions, emitted verbatim in LOCAL compilation mode's `ɵɵsetNgModuleScope`.
+     */
+    declarationsSpan?: SpanMetadata;
+    importsSpan?: SpanMetadata;
+    exportsSpan?: SpanMetadata;
+    bootstrapSpan?: SpanMetadata;
+    /**
+     * Raw source spans of the top-level `imports`/`exports` array elements, emitted
+     * verbatim (concatenated) in LOCAL compilation mode's `ɵinj.imports`.
+     */
+    localImportsElementSpans?: Array<SpanMetadata>;
+    localExportsElementSpans?: Array<SpanMetadata>;
+    /**
+     * Syntactic type-tuple representation of `imports` for `emitDeclarationOnly`
+     * (`R3NgModuleMetadataKind.Isolated`), mirroring `transformToTypeTupleExpression` in
+     * `ngtsc/annotations/ng_module/src/handler.ts`. `None` when the slot is absent or an
+     * empty array literal (both emit `never`).
+     */
+    isolatedImports?: IsolatedTypeTupleMetadata;
+    /** Syntactic type-tuple representation of `exports` for `emitDeclarationOnly`. */
+    isolatedExports?: IsolatedTypeTupleMetadata;
+    isJit: boolean;
+}
+interface OutputMetadata {
+    name: string;
+    alias?: string;
+    decoratorSpan?: SpanMetadata;
+    propertySpan?: SpanMetadata;
+    isSignal: boolean;
+}
+interface PipeMetadata {
+    decoratorName?: string;
+    name?: string | null;
+    pure?: boolean;
+    standalone?: boolean;
+    argsSpan?: SpanMetadata;
+    declaringNgModule?: DeclaringNgModule;
+}
+interface ProviderField {
+    span: SpanMetadata;
+    isForwardRef: boolean;
+}
+interface QueryMetadata {
+    propertyName: string;
+    first: boolean;
+    isForwardRef: boolean;
+    /**
+     * Predicate expression with `forwardRef` stripped (emitted verbatim when `predicate_selectors`
+     * is `None`, and used for signal query class metadata).
+     */
+    predicateSpan: SpanMetadata;
+    /** Selector strings when the predicate evaluated to `string[]` (unsplit on commas). */
+    predicateSelectors?: Array<string>;
+    descendants: boolean;
+    emitDistinctChangesOnly: boolean;
+    readSpan?: SpanMetadata;
+    optionsSpan?: SpanMetadata;
+    optionsString?: string;
+    isStatic: boolean;
+    isSignal: boolean;
+    decoratorSpan?: SpanMetadata;
+    isView: boolean;
+    propertySpan?: SpanMetadata;
+}
+interface RawInjectorImportMetadata {
+    index: number;
+    span: SpanMetadata;
+}
+/**
+ * How a consuming file can refer to a symbol. Encodes how to reference the target both in-situ
+ * (within the consumer file) and for type-checking (`.ngtypecheck.ts`).
+ *
+ * Fields are independent, not alternatives: a cross-file symbol the consumer already imports has
+ * both `local_alias` and an import. Callers pick per use: expressions prefer the local binding,
+ * while emits that need a specifier (e.g. extra side-effect imports) read `consumer_import`.
+ */
+interface ReferenceMetadata {
+    /** How to import the target into the consumer file (in-situ), if not bound locally. */
+    consumerImport?: ImportableRef;
+    /** How to import the target into an external type-checking file (.ngtypecheck.ts). */
+    typecheckImport?: ImportableRef;
+    /** Identifier in the consumer file's lexical scope (for same-file declarations or local aliases). */
+    localAlias?: string;
+    /** Reason the target could not be imported from its owning package. */
+    invalidReason?: string;
+    /**
+     * `true` when the symbol is declared in the consumer file itself (rather than imported under
+     * a local alias from another file).
+     */
+    declaredInConsumer?: boolean;
+}
+/** Wire form of `ResolvedHostDirective`. */
+interface ResolvedHostDirectiveMetadata {
+    directive: DeclarationMetadata;
+    inputs?: Array<HostDirectiveBinding>;
+    outputs?: Array<HostDirectiveBinding>;
+}
+/**
+ * A resource URL resolved and read on behalf of the TypeScript layer (`Analyzer.readResource`),
+ * so that stylesheets it discovers itself (`<link rel="stylesheet">` in a template) load exactly
+ * like the decorator's `templateUrl`/`styleUrls`.
+ */
+interface ResolvedResource {
+    /**
+     * The canonical path or virtual resource ID the URL resolved to, as `UrlMetadata.resolvedPath`
+     * reports it.
+     */
+    resolvedPath: string;
+    /** Kind of `resolvedPath` (`'path'` or `'virtual'`). */
+    idKind?: IdKind;
+    /** The file's text; absent when the resolved path could not be read (`NG2008`). */
+    content?: string;
+    /** Failure message reported by `AnalyzerHost` when resolving or loading the resource failed. */
+    error?: string;
+}
+interface ServiceMetadata {
+    decoratorName?: string;
+    autoProvided?: boolean;
+    factory?: ProviderField;
+    argsSpan?: SpanMetadata;
+}
+/**
+ * Implicit signal `debugName` insertion (`signalMetadataTransform`).
+ * https://github.com/angular/angular/blob/5b525f9/packages/compiler-cli/src/ngtsc/transform/src/implicit_signal_debug_name_transform.ts#L11-L93
+ */
+interface SignalDebugNameMetadata {
+    /** UTF-16 insertion offset (after `{` when spreading into options, or at the end of the call's arguments). */
+    position: number;
+    /** Unescaped variable or property name. */
+    debugName: string;
+    /** Spread `debugName` into the existing options object literal instead of appending an argument. */
+    intoOptions: boolean;
+    /** Whether a `, ` separator is needed (after when spreading into non-empty options, before when appending). */
+    needsSeparator: boolean;
+    /** Prepend `undefined, ` when appending options to a zero-argument call whose first parameter is the initial value. */
+    prependUndefined: boolean;
+}
+interface SpanMetadata {
+    start: number;
+    end: number;
+}
+interface TemplateGuardMetadata {
+    inputName: string;
+    type: string;
+}
+interface TemplateUsage {
+    tsFilePath: string;
+    symbolId: number;
+}
+/** Text to splice into the source at `position`, a UTF-16 offset. */
+interface TextInsertionMetadata {
+    position: number;
+    text: string;
+}
+interface TransformMetadata {
+    kind: string;
+    span: SpanMetadata;
+    typeSpan?: SpanMetadata;
+}
+interface TypeParameterMetadata {
+    name: string;
+    representation: string;
+    representationWithDefault: string;
+    hasDefault: boolean;
+    typeRefs?: Array<TypeRefMetadata>;
+}
+interface TypeRefMetadata {
+    name: string;
+    moduleSpecifier: string;
+    symbol: string;
+    span?: SpanMetadata;
+}
+/**
+ * URL resource (template or stylesheet) referenced in a component decorator, with its resolved
+ * path and literal span (used for Kythe cross-references).
+ */
+interface UrlMetadata {
+    url: string;
+    resolvedPath: string;
+    idKind?: IdKind;
+    stringLiteralSpan?: SpanMetadata;
+    /**
+     * `true` when the resource failed to resolve or load. For `styleUrls` entries, this means it
+     * has no corresponding entry in `stylesFromUrls`.
+     */
+    isMissing?: boolean;
+}
+
+/**
+ * Effective Angular compilation mode, matching `CompilationMode` from ngtsc.
+ */
+type CompilationMode = 'full' | 'partial' | 'local';
+/**
+ * Mirrors `DiagnosticCategoryLabel` in `ngtsc/core/api/src/public_options.ts`. The string
+ * values are what appears in a tsconfig, so they are interchangeable with the upstream enum.
+ */
+type DiagnosticCategoryLabel = 'warning' | 'error' | 'suppress';
+/**
+ * Mirrors `ExtendedTemplateDiagnosticName` in
+ * `ngtsc/diagnostics/src/extended_template_diagnostic_name.ts`.
+ */
+type ExtendedTemplateDiagnosticName = 'controlFlowPreventingContentProjection' | 'unusedStandaloneImports' | 'invalidBananaInBox' | 'nullishCoalescingNotNullable' | 'numericCssPropertyRequiresUnit' | 'optionalChainNotNullable' | 'missingControlFlowDirective' | 'textAttributeNotBinding' | 'missingNgForOfLet' | 'missingStructuralDirective' | 'suffixNotSupported' | 'interpolatedSignalNotInvoked' | 'uninvokedFunctionInEventBinding' | 'unusedLetDeclaration' | 'skipHydrationNotStatic' | 'unparenthesizedNullishCoalescing' | 'uninvokedTrackFunction' | 'uninvokedFunctionInTextInterpolation' | 'deferTriggerMisconfiguration';
+/**
+ * Mirrors `DiagnosticOptions['extendedDiagnostics']`.
+ */
+interface ExtendedDiagnosticsOptions {
+    defaultCategory?: DiagnosticCategoryLabel;
+    checks?: {
+        [K in ExtendedTemplateDiagnosticName]?: DiagnosticCategoryLabel;
+    } & {
+        readonly [name: string]: DiagnosticCategoryLabel | undefined;
+    };
+}
+/**
+ * The compiler options the preprocessor consumes: the Angular-specific options from a
+ * tsconfig's merged `angularCompilerOptions` (as read by `@angular/compiler-cli`'s
+ * `readConfiguration`), plus the few TypeScript `compilerOptions` that ngtsc also
+ * reads from the same merged object.
+ */
+interface NgpCompilerOptions {
+    strictTemplates?: boolean;
+    strictInputTypes?: boolean;
+    strictInputAccessModifiers?: boolean;
+    strictNullInputTypes?: boolean;
+    strictOutputEventTypes?: boolean;
+    strictDomEventTypes?: boolean;
+    strictSafeNavigationTypes?: boolean;
+    strictDomLocalRefTypes?: boolean;
+    strictAttributeTypes?: boolean;
+    strictContextGenerics?: boolean;
+    strictLiteralTypes?: boolean;
+    strictUnclaimedEventNames?: boolean;
+    strictUnknownElements?: boolean;
+    strictNgTemplateTypes?: boolean;
+    typeCheckHostBindings?: boolean;
+    extendedDiagnostics?: ExtendedDiagnosticsOptions;
+    unusedStandaloneImports?: DiagnosticCategoryLabel;
+    annotateForClosureCompiler?: boolean;
+    _experimentalAllowEmitDeclarationOnly?: boolean;
+    onlyPublishPublicTypingsForNgModules?: boolean;
+    workspaceName?: string;
+    _useHostForImportGeneration?: boolean;
+    _useHostForImportAndAliasGeneration?: boolean;
+    compilationMode?: 'full' | 'partial' | 'experimental-local' | 'local';
+    legacyOptionalChaining?: boolean;
+    onlyExplicitDeferDependencyImports?: boolean;
+    enableTemplateSourceLocations?: boolean;
+    forbidOrphanComponents?: boolean;
+    supportJitMode?: boolean;
+    supportTestBed?: boolean;
+    preserveWhitespaces?: boolean;
+    _enableHmr?: boolean;
+    _compilePoisonedComponents?: boolean;
+    _enableTemplateTypeChecker?: boolean;
+    _isAngularCoreCompilation?: boolean;
+    enableI18nLegacyMessageIdFormat?: boolean;
+    i18nUseExternalIds?: boolean;
+    i18nNormalizeLineEndingsInICUs?: boolean;
+    i18nPreserveWhitespaceForLegacyExtraction?: boolean;
+    emitDeclarationOnly?: boolean;
+    rootDirs?: string[];
+}
+/**
+ * Validates the compiler options up front, the way `NgCompiler`'s constructor does
+ * (`constructionDiagnostics`). These diagnostics have no file: they describe the tsconfig, not a
+ * source location. ngtsc reports them before any other diagnostic and, if any is an error, skips
+ * the rest of the compilation, so callers should check them first.
+ * https://github.com/angular/angular/blob/e3ac727/packages/compiler-cli/src/ngtsc/core/src/compiler.ts#L1800-L1874
+ */
+declare function verifyCompilerOptions(options: NgpCompilerOptions): NgDiagnostic[];
+declare function resolveCompilationMode(options: Pick<NgpCompilerOptions, 'compilationMode' | 'emitDeclarationOnly' | '_experimentalAllowEmitDeclarationOnly' | '_isAngularCoreCompilation'>, extras?: {
+    optimize?: boolean;
+    isCore?: boolean;
+}): CompilationMode;
+
+/**
+ * Runtime-agnostic tracing contract and no-op tracer. The Node-backed recorder and trace file
+ * writers live in `./perf.js`, which re-exports these symbols.
+ */
+/**
+ * Instrumented sections. A section is `ngp.<Name>` in the trace and the bare `<Name>` in the
+ * summary, whose keys are a namespace of their own.
+ */
+declare enum SpanKind {
+    PrepareChunk = 0,
+    PrepareTcbTargets = 1,
+    Compile = 2,
+    SerializeOutput = 3,
+    GenerateTcb = 4,
+    SourceMap = 5,
+    WriteOutput = 6,
+    WriteDiagnostics = 7,
+    AwaitAnalysis = 8,
+    /** The per-file async slice. */
+    File = 9,
+    /** Process start to the first instrumented code (module loading etc.). */
+    Startup = 10,
+    SpawnSidecar = 11,
+    /** The sidecar's `initialize` round trip. */
+    InitializeRpc = 12,
+    TakePerf = 13,
+    Close = 14,
+    /** `JSON.parse` of an analysis result chunk from the sidecar. */
+    ParseAnalysisResult = 15,
+    /** One `parseTemplate` call. A component template is parsed twice (normal and diagnostic). */
+    TemplateParse = 16,
+    TemplateBind = 17
+}
+declare enum Counter {
+    FilesAnalyzed = 0,
+    FilesEmitted = 1,
+    FilesReused = 2,
+    UnchangedFilesEmitted = 3,
+    TcbFilesGenerated = 4,
+    EmptyTcbFilesWritten = 5,
+    TemplatesParsed = 6,
+    ComponentsCompiled = 7,
+    DirectivesCompiled = 8,
+    PipesCompiled = 9,
+    InjectablesCompiled = 10,
+    NgModulesCompiled = 11,
+    AnalysisResultBytes = 12
+}
+/** A Chrome Trace Event Format entry. */
+interface TraceEvent {
+    name: string;
+    cat?: string;
+    ph: 'X' | 'b' | 'e' | 's' | 'f' | 'C' | 'M' | 'i';
+    /** Scope of an `i` event; `p` is process-wide. */
+    s?: 'p' | 't' | 'g';
+    pid: number;
+    tid: number;
+    ts: number;
+    dur?: number;
+    /** Flow id, for `s`/`f`. */
+    id?: number;
+    /** `'e'` binds a flow end to the enclosing slice. */
+    bp?: 'e';
+    id2?: {
+        local: number;
+    };
+    args?: Record<string, unknown>;
+}
+interface RustQueryStats {
+    count: number;
+    cacheHits: number;
+    busyUs: number;
+    selfUs: number;
+    queuedUs: number;
+    wallUs: number;
+    cancelled: number;
+    /** The executions with the most busy time, slowest first. */
+    slowest?: RustSlowQuery[];
+}
+interface RustSlowQuery {
+    /** Execution id, as in the query slices' `args.q`. */
+    q: number;
+    busyUs: number;
+    selfUs: number;
+    wallUs: number;
+    file?: string;
+}
+interface RustSummary {
+    queries: Record<string, RustQueryStats>;
+    spans: Record<string, {
+        count: number;
+        selfUs: number;
+    }>;
+    counters: Record<string, number>;
+}
+/** Reply of ng-analyze's `takePerf`. Draining it resets the analyzer's buffers. */
+interface RustPerfTake {
+    pid: number;
+    /** Finished trace events without `pid`, on the Rust clock. `M` events have `ts` 0. */
+    events: Array<Omit<TraceEvent, 'pid'>>;
+    summary: RustSummary;
+}
+/**
+ * A `takePerf` reply plus a sample of the Rust clock taken with a payload-free `now` round trip
+ * just before it, bracketed by the Node clock, for clock alignment.
+ */
+interface AnalyzerPerfTake extends RustPerfTake {
+    requestUs: number;
+    /** Rust clock (µs since its fixed epoch) during the `now` round trip. */
+    nowUs: number;
+    responseUs: number;
+}
+interface SpanStats {
+    count: number;
+    selfUs: number;
+    inclusiveUs: number;
+}
+interface AsyncSpanStats {
+    count: number;
+    wallUs: number;
+}
+interface NodeSummary {
+    /** Synchronous (`X`) sections on the main thread. */
+    spans: Record<string, SpanStats>;
+    /** Async per-file slices. Wall time is latency, since other files' work interleaves. */
+    async: Record<string, AsyncSpanStats>;
+    /** Time in instrumented synchronous sections, excluding sections that span awaits. */
+    mainThreadBusyUs: number;
+    counters: Record<string, number>;
+    /** GC pauses seen by a `gc` performance observer. */
+    gc?: {
+        count: number;
+        totalUs: number;
+    };
+}
+/** The `--perf-summary` output. */
+interface PerfSummary {
+    version: 1;
+    wallUs: number;
+    node: NodeSummary;
+    rust?: RustSummary;
+}
+interface Tracer {
+    readonly enabled: boolean;
+    /**
+     * Runs `fn` as a synchronous section on the main thread, ended when `fn` returns or throws. A
+     * `fileId` of 0 means no file.
+     */
+    slice<T>(kind: SpanKind, fn: () => T, fileId?: number): T;
+    /**
+     * Like `slice`, for a driver-level await during which nothing else runs on the main thread
+     * (the `AWAITING_KINDS`). The section ends when the promise settles.
+     */
+    sliceAsync<T>(kind: SpanKind, fn: () => Promise<T>, fileId?: number): Promise<T>;
+    /** Records a finished synchronous section that ran from `startUs` until now. */
+    record(kind: SpanKind, startUs: number): void;
+    /** Allocates an id for a file and begins its `ngp.File` async slice. */
+    newFileId(path: string): number;
+    asyncBegin(kind: SpanKind, fileId: number): void;
+    /** `asyncEnd(SpanKind.File, fileId)` ends the `ngp.File` slice. */
+    asyncEnd(kind: SpanKind, fileId: number): void;
+    count(counter: Counter, n?: number): void;
+    addAnalyzerPerf(perf: AnalyzerPerfTake): void;
+    /** Returns the events and summary recorded since the last `take()`, and resets them. */
+    take(): {
+        events: TraceEvent[];
+        summary: PerfSummary;
+    };
+}
+declare const NOOP_TRACER: Tracer;
+
+interface IAnalyzer {
+    analyze(): AsyncIterable<CompilationChunk>;
+    analyzeOptimized(): AsyncIterable<CompilationChunk>;
+    analyzeDelta(): AsyncIterable<CompilationChunk>;
+    analyzeOptimizedDelta(): AsyncIterable<CompilationChunk>;
+    getMetadataForFile(file: ModuleRef): Promise<AnalysisResult | null>;
+    /** Applies updates and returns every path or module ID whose cached analysis is now stale. */
+    updateFileContent(updates: FileUpdate[]): Promise<string[]>;
+    /** Like `updateFileContent`, for changed or deleted files. */
+    invalidateFiles(updates: FileInvalidation[]): Promise<string[]>;
+    /**
+     * Replaces the compilation roots and returns every path or module ID whose cached analysis is
+     * now stale. From then on the roots are no longer re-read from the tsconfig.
+     */
+    setEntryPoints(entryPoints: ModuleRef[]): Promise<string[]>;
+    /**
+     * Flushes cached module resolutions and returns every module ID whose cached analysis is now
+     * evicted.
+     */
+    clearResolutionCache?(): Promise<string[]>;
+    getTsFileForTemplate(templatePath: ModuleRef): Promise<TemplateUsage[] | null>;
+    getFileContent(filePath: string): Promise<string>;
+    /**
+     * Resolves `url` from `containingFile` exactly as the analyzer resolves a component's
+     * `templateUrl`/`styleUrls` (`rootDirs`, virtual overlay, preprocessor-extension fallback)
+     * and reads it. `null` when the URL cannot be resolved at all; a result without `content`
+     * when it resolved to a file that cannot be read. It backs `<link rel="stylesheet">`, so a
+     * host-backed analyzer asks `AnalyzerHost.resolveResource` with `kind: 'style'`.
+     */
+    readResource(containingFile: string, url: string): Promise<ResolvedResource | null>;
+    /**
+     * The paths the analyzer reports `paths` as in its results (canonicalized, symlinks resolved),
+     * so callers can relate host-reported paths to results without path arithmetic of their own.
+     * Engines without it report paths as given.
+     */
+    canonicalPaths?(paths: string[]): Promise<string[]>;
+    getCompilerOptions?(): NgpCompilerOptions;
+    /** Drains the analyzer's perf events and summary. */
+    takePerf?(): Promise<AnalyzerPerfTake>;
+    close(): void;
+}
+
+export { Counter, FileUpdateType, NOOP_TRACER, SpanKind, resolveCompilationMode, verifyCompilerOptions };
+export type { AnalysisResult, AnalyzerOptions, AnalyzerPerfTake, AsyncSpanStats, ClassMetadata, CompilationChunk, CompilationMode, DeclarationMetadata, DefaultHostConfig, DiagnosticCategoryLabel, ExtendedDiagnosticsOptions, FileInvalidation, FileUpdate, ForeignImportMetadata, HostBindingMetadata, HostListenerMetadata, HostPropertyMetadata, IAnalyzer, IdKind, ModuleFormat, ModuleRef, NgDiagnostic, NgRelatedInformation, NgpCompilerOptions, NodeSummary, PerfSummary, ResolvedResource, RustPerfTake, RustQueryStats, RustSlowQuery, RustSummary, SpanMetadata, SpanStats, TemplateUsage, TraceEvent, Tracer, TypeParameterMetadata };
