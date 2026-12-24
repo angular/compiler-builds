@@ -1,5 +1,5 @@
 /**
- * @license Angular v22.3.4+sha-2e3c282
+ * @license Angular v22.3.4+sha-ddee881
  * (c) 2010-2026 Google LLC. https://angular.dev/
  * License: MIT
  */
@@ -5942,7 +5942,7 @@ class ShadowCss {
       return contextSelectorGroups.map(contextSelectors => _combineHostContextSelectors(contextSelectors, selectorText, pseudoPrefix)).join(', ');
     });
   }
-  _scopeSelectors(cssText, scopeSelector, hostSelector) {
+  _scopeSelectors(cssText, scopeSelector, hostSelector, isNested = false) {
     return processRules(cssText, rule => {
       let selector = rule.selector;
       let content = rule.content;
@@ -5954,12 +5954,13 @@ class ShadowCss {
             selector,
             scopeSelector,
             hostSelector,
-            isParentSelector: true
+            isParentSelector: true,
+            isNested
           });
-          content = !containsDeep && rule.content.includes('{') ? this._scopeSelectors(rule.content, scopeSelector, hostSelector) : this._stripScopingSelectors(rule.content);
+          content = !containsDeep && rule.content.includes('{') ? this._scopeSelectors(rule.content, scopeSelector, hostSelector, true) : this._stripScopingSelectors(rule.content);
         }
       } else if (scopedAtRuleIdentifiers.some(atRule => rule.selector.startsWith(atRule))) {
-        content = this._scopeSelectors(rule.content, scopeSelector, hostSelector);
+        content = this._scopeSelectors(rule.content, scopeSelector, hostSelector, isNested);
       } else if (rule.selector.startsWith('@font-face') || rule.selector.startsWith('@page')) {
         content = this._stripScopingSelectors(rule.content);
       }
@@ -5978,7 +5979,8 @@ class ShadowCss {
     selector,
     scopeSelector,
     hostSelector,
-    isParentSelector = false
+    isParentSelector = false,
+    isNested = false
   }) {
     return selector.split(_selectorSplitRe).map(part => part.split(_shadowDeepSelectors)).map(deepParts => {
       const [shallowPart, ...otherParts] = deepParts;
@@ -5988,7 +5990,8 @@ class ShadowCss {
             selector: shallowPart,
             scopeSelector,
             hostSelector,
-            isParentSelector
+            isParentSelector,
+            isNested
           });
         } else {
           return shallowPart;
@@ -6027,7 +6030,8 @@ class ShadowCss {
     selector,
     scopeSelector,
     hostSelector,
-    isParentSelector
+    isParentSelector,
+    isNested
   }) {
     const isRe = /\[is=([^\]]*)\]/g;
     scopeSelector = scopeSelector.replace(isRe, (_, ...parts) => parts[0]);
@@ -6037,12 +6041,15 @@ class ShadowCss {
       if (!scopedP || scopedP === '&' || _onlyCommentPlaceholdersRe.test(scopedP)) {
         return p;
       }
+      const isNestedParentSelector = isNested && hasTopLevelNestingSelector(scopedP);
       if (p.includes(_polyfillHostNoCombinator)) {
         scopedP = this._applySimpleSelectorScope(p, scopeSelector, hostSelector);
-        if (!p.match(_polyfillHostNoCombinatorOutsidePseudoFunction)) {
+        if (!p.match(_polyfillHostNoCombinatorOutsidePseudoFunction) && !isNestedParentSelector) {
           const [_, before, colon, after] = scopedP.match(/([^:]*)(:*)([\s\S]*)/);
           scopedP = before + attrName + colon + after;
         }
+      } else if (isNestedParentSelector) {
+        return p;
       } else {
         const t = p.replace(_polyfillHostRe, '');
         if (t.length > 0) {
@@ -6089,7 +6096,8 @@ class ShadowCss {
           const scopedInnerPart = this._scopeSelector({
             selector: selectorToScope,
             scopeSelector,
-            hostSelector
+            hostSelector,
+            isNested
           });
           return `${cssPseudoSelectorFunction}${scopedInnerPart})`;
         }).join('');
@@ -6243,6 +6251,19 @@ function processRules(input, ruleCallback) {
     return `${m[1]}${rule.selector}${m[3]}${contentPrefix}${rule.content}${suffix}`;
   });
   return unescapeInStrings(escapedResult);
+}
+function hasTopLevelNestingSelector(compound) {
+  let depth = 0;
+  for (const char of compound) {
+    if (char === '(') {
+      depth++;
+    } else if (char === ')' && depth > 0) {
+      depth--;
+    } else if (char === '&' && depth === 0) {
+      return true;
+    }
+  }
+  return false;
 }
 class StringWithEscapedBlocks {
   escapedString;
@@ -26139,7 +26160,7 @@ const MINIMUM_PARTIAL_LINKER_DEFER_SUPPORT_VERSION = '18.0.0';
 function compileDeclareClassMetadata(metadata) {
   const definitionMap = new DefinitionMap();
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION$6));
-  definitionMap.set('version', literal('22.3.4+sha-2e3c282'));
+  definitionMap.set('version', literal('22.3.4+sha-ddee881'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', metadata.type);
   definitionMap.set('decorators', metadata.decorators);
@@ -26157,7 +26178,7 @@ function compileComponentDeclareClassMetadata(metadata, dependencies) {
   callbackReturnDefinitionMap.set('ctorParameters', compileCtorParameters(metadata.ctorParameters, false));
   callbackReturnDefinitionMap.set('propDecorators', metadata.propDecorators ?? literal(null));
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_DEFER_SUPPORT_VERSION));
-  definitionMap.set('version', literal('22.3.4+sha-2e3c282'));
+  definitionMap.set('version', literal('22.3.4+sha-ddee881'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', metadata.type);
   definitionMap.set('resolveDeferredDeps', compileComponentMetadataAsyncResolver(dependencies));
@@ -26230,7 +26251,7 @@ function createDirectiveDefinitionMap(meta) {
   const definitionMap = new DefinitionMap();
   const minVersion = getMinimumVersionForPartialOutput(meta);
   definitionMap.set('minVersion', literal(minVersion));
-  definitionMap.set('version', literal('22.3.4+sha-2e3c282'));
+  definitionMap.set('version', literal('22.3.4+sha-ddee881'));
   definitionMap.set('type', meta.type.value);
   if (meta.isStandalone !== undefined) {
     definitionMap.set('isStandalone', literal(meta.isStandalone));
@@ -26569,7 +26590,7 @@ const MINIMUM_PARTIAL_LINKER_VERSION$5 = '12.0.0';
 function compileDeclareFactoryFunction(meta) {
   const definitionMap = new DefinitionMap();
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION$5));
-  definitionMap.set('version', literal('22.3.4+sha-2e3c282'));
+  definitionMap.set('version', literal('22.3.4+sha-ddee881'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', meta.type.value);
   definitionMap.set('deps', compileDependencies(meta.deps));
@@ -26595,7 +26616,7 @@ function compileDeclareInjectableFromMetadata(meta) {
 function createInjectableDefinitionMap(meta) {
   const definitionMap = new DefinitionMap();
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION$4));
-  definitionMap.set('version', literal('22.3.4+sha-2e3c282'));
+  definitionMap.set('version', literal('22.3.4+sha-ddee881'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', meta.type.value);
   if (meta.providedIn !== undefined) {
@@ -26636,7 +26657,7 @@ function compileDeclareServiceFromMetadata(meta) {
 function createServiceDefinitionMap(meta) {
   const definitionMap = new DefinitionMap();
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION$3));
-  definitionMap.set('version', literal('22.3.4+sha-2e3c282'));
+  definitionMap.set('version', literal('22.3.4+sha-ddee881'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', meta.type.value);
   if (meta.autoProvided === false) {
@@ -26662,7 +26683,7 @@ function compileDeclareInjectorFromMetadata(meta) {
 function createInjectorDefinitionMap(meta) {
   const definitionMap = new DefinitionMap();
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION$2));
-  definitionMap.set('version', literal('22.3.4+sha-2e3c282'));
+  definitionMap.set('version', literal('22.3.4+sha-ddee881'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', meta.type.value);
   definitionMap.set('providers', meta.providers);
@@ -26692,7 +26713,7 @@ function createNgModuleDefinitionMap(meta) {
     throw new Error('Invalid path! Isolated compilation mode should not get into the partial compilation path');
   }
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION$1));
-  definitionMap.set('version', literal('22.3.4+sha-2e3c282'));
+  definitionMap.set('version', literal('22.3.4+sha-ddee881'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', meta.type.value);
   if (meta.bootstrap.length > 0) {
@@ -26730,7 +26751,7 @@ function compileDeclarePipeFromMetadata(meta) {
 function createPipeDefinitionMap(meta) {
   const definitionMap = new DefinitionMap();
   definitionMap.set('minVersion', literal(MINIMUM_PARTIAL_LINKER_VERSION));
-  definitionMap.set('version', literal('22.3.4+sha-2e3c282'));
+  definitionMap.set('version', literal('22.3.4+sha-ddee881'));
   definitionMap.set('ngImport', importExpr(Identifiers.core));
   definitionMap.set('type', meta.type.value);
   if (meta.isStandalone !== undefined) {
@@ -26866,7 +26887,7 @@ class PotentialTopLevelReadsVisitor extends RecursiveAstVisitor {
   }
 }
 
-const VERSION = new Version('22.3.4+sha-2e3c282');
+const VERSION = new Version('22.3.4+sha-ddee881');
 
 const HOST_BINDING_GUARD_COMMENT_TEXT = 'hostBindingsBlockGuard';
 function createHostElement(type, selector, nameSpan, hostObjectLiteralBindings, hostBindingDecorators, hostListenerDecorators) {
